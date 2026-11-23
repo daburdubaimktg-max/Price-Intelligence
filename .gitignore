@@ -12,3 +12,5 @@ test-results/
 playwright-report/
 .vite/
 snapshot/public/data/
+__pycache__/
+*.pyc

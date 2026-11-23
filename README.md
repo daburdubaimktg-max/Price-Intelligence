@@ -165,6 +165,13 @@ price, does not answer automated visits, or ruled out by the site's own rules. I
 verification page, and it says what is technically possible, not what the retailer's terms permit. Then *Add
 retailer*, choose how prices arrive, and switch on discovery so its range is found.
 
+**A Python collector that writes to Excel.** [`collector/`](collector/README.md) holds a small stand-alone Python
+program for people who would rather run a script on their own computer: it reads the product pages listed in an
+Excel file (obeying `robots.txt`, identifying itself, never passing a verification page), keeps an append-only
+record and rebuilds a detailed workbook after every run — latest prices, full history, price changes, a summary by
+brand, the run log and the pages it could not read. Its record uses the column names of *Import price history*, so
+it loads into this app as it is.
+
 **Planning what collection costs.** *Data Collection Centre → Cost planner* multiplies each platform's number of
 products by how often they are checked and by the provider price entered for it, and shows the plan beside what
 daily collection of everything would cost. Existing platforms come with their real number of listings and current
@@ -375,6 +382,7 @@ server/   Fastify HTTP API, run directly from TypeScript
 shared/   Types and constants used by both sides
 snapshot/ The read-only static edition: runs server/routes + services in the browser on SQLite-WebAssembly
 tests/    API and service tests (node:test)
+collector/ Stand-alone Python collector that keeps prices in Excel (its own tests: python -m unittest)
 ```
 
 - **Database:** SQLite through Node's built-in driver — one file, no server to operate, write-ahead logging, and

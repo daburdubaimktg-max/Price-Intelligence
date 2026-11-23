@@ -1,0 +1,102 @@
+# Python price collector
+
+A small Python program that reads product pages at retailers and keeps the prices in Excel. It works on its own —
+the tracker app does not have to be running — and what it collects can be loaded into the tracker app as it is.
+
+## What is in the folder
+
+| File | What it is |
+| --- | --- |
+| `price_collector.py` | The program |
+| `products-to-track.xlsx` | **You edit this.** Which retailers to visit (sheet *Retailers*) and which product pages to read (sheet *Products*) |
+| `price-tracker.xlsx` | **You open this.** Rebuilt after every run: latest prices, the full history, price changes, a summary by brand, the run log and the problems |
+| `price-history.csv` | The collector's record: one line per price it read. Lines are only ever added, never changed |
+| `tracker-history.csv` | Prices the tracker app already held when the folder was prepared, so the workbook does not start empty. Reference only |
+| `collector-runs.csv`, `collector-problems.csv` | What each run did, and every page that could not be read with the reason |
+| `run-collector.bat` | Windows: double-click to run |
+
+## Running it
+
+1. Install Python 3.9 or newer from python.org (on Windows tick "Add Python to PATH" in the installer).
+2. Once, install the two packages it needs:
+
+   ```bash
+   pip install requests openpyxl
+   ```
+
+3. Open `products-to-track.xlsx`, sheet *Retailers*, and write **Yes** under *Collect* for each retailer you want
+   to visit. Writing Yes is your confirmation that you may collect prices from that site — check its terms of use.
+4. Run it (Windows: double-click `run-collector.bat`):
+
+   ```bash
+   python price_collector.py
+   ```
+
+   A trial with a few pages per retailer:
+
+   ```bash
+   python price_collector.py --limit 20
+   ```
+
+5. Open `price-tracker.xlsx`. Close it again before the next run (Excel locks an open workbook; the collector then
+   writes the new one beside it under another name and tells you).
+
+To run it every day, schedule `run-collector.bat` with Windows Task Scheduler (or `python price_collector.py` with
+cron on Mac or Linux). The computer has to be on at that time.
+
+## The rules it keeps
+
+- It only visits a retailer that is switched on in the *Retailers* sheet.
+- It reads each site's `robots.txt` first and never requests a page that it rules out. A site whose `robots.txt`
+  cannot be read is treated as closed.
+- It says who it is (`PriceIntelligenceOS/1.0 (price monitoring)`), waits between pages (3 seconds unless the sheet
+  says more, never less than 2) and leaves a site alone for the rest of the run after three pages in a row were
+  refused or when the site asks it to slow down.
+- It never tries to get past a verification page ("are you a human?").
+- A page it cannot read is written to *Problems* with the reason. A price is never guessed, and an old price is
+  never repeated as if it had been read again.
+
+## What it can read
+
+It reads what the page itself contains: the product data shops publish for search engines, price tags in the page
+header and, for Nahdi and Lulu, the shop's own product record on the page — which adds the regular price and, at
+Nahdi, the offer wording. Prices that only appear after the browser has run the page's JavaScript are not there.
+
+When it was written (23 Nov 2026), tried from a cloud server:
+
+| Retailer | Result |
+| --- | --- |
+| Nahdi Online (UAE, KSA) | Read: price, regular price, offer wording, stock, seller — identical to the tracker's stored prices for all 24 pages tried |
+| Lulu Hypermarket | Read: price, regular price, stock. Five days earlier the same site refused an automated visit, so expect it to refuse sometimes |
+| Amazon | Shows a "continue shopping" check page instead of the product. Not read. Amazon's conditions of use prohibit automated collection |
+| Noon | Does not answer: even `robots.txt` cannot be read, so the site is treated as closed |
+
+Results from your own computer and internet connection can differ; the *Run log* and *Problems* sheets say what
+happened each time.
+
+## Adding products and retailers
+
+- A new product page: add a row to the *Products* sheet with the retailer, brand, product and the full address of
+  the page. The listing code can be any text that is unique in the list.
+- A new retailer: add a row to the *Retailers* sheet (name, market, currency, the market's UTC offset, *Collect*,
+  pause) and its product pages to *Products*. Try it with `--retailer "Name" --limit 5` first.
+
+## Loading the prices into the tracker app
+
+*Data Collection Centre → Imports & manual entry → Import price history*, choose `price-history.csv`. The column
+names are the ones the import understands, so the mapping is filled in for you; rows that are already in the tracker
+are recognised and skipped. Do not import `tracker-history.csv`: the tracker already has those prices.
+
+## For developers
+
+`setup_from_tracker.py` prepares a folder from the tracker's database (the product list and `tracker-history.csv`):
+
+```bash
+python setup_from_tracker.py --db ../data/price-intelligence.db --folder ./my-prices
+```
+
+Tests:
+
+```bash
+python -m unittest discover -s collector
+```

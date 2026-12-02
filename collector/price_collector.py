@@ -1067,7 +1067,8 @@ def build_workbook(folder: Path) -> Path:
 
     wb = Workbook(write_only=True)
     readme = wb.create_sheet("Read me")
-    readme.column_dimensions["A"].width = 130
+    readme.column_dimensions["A"].width = 24
+    readme.column_dimensions["B"].width = 130
     newest = history[-1]["Observed at"] if history else None
     title = WriteOnlyCell(readme, value="Price tracker — built by the Python price collector")
     title.font = Font(bold=True, size=13)
@@ -1117,10 +1118,16 @@ def build_workbook(folder: Path) -> Path:
         "Prices are in each retailer's own currency and are never converted or mixed.",
     ]
     for line in lines:
+        name, _, description = line.partition("  ")
         if line == "How to read the comparisons":
             cell = WriteOnlyCell(readme, value=line)
             cell.font = HEADER_FONT
             readme.append([cell])
+        elif description.strip() and not line.startswith(" "):
+            # "Latest prices     one line per …": the sheet's name in the first column, what it shows in the second
+            cell = WriteOnlyCell(readme, value=name)
+            cell.font = HEADER_FONT
+            readme.append([cell, description.strip()])
         else:
             readme.append([line])
 

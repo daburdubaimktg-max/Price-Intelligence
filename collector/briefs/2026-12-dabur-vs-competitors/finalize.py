@@ -79,7 +79,7 @@ for code, p in listed.items():
             continue
         name = title or p['product']
         pack = pack_from(title) or pack_from(tidy(slug))
-        compare = scope.head_to_head(brand, group, f'{title} {slug}') or ''
+        compare = scope.head_to_head(brand, group, title or slug) or ''  # the title on the page says which range it is
         gtin = ''
     else:
         record = lulu_records[p['url']]
@@ -143,7 +143,7 @@ for line in [
     '    are its enriched range, those with Biotin, Keratin or Vitamin E form the “Jawaher” match-up; Parachute Amla, Gold, Lite and plain coconut oil belong to none.',
     '  • Dabur Amla’s small “Snake Oil” bottles (heat protect, split end seal, repair therapy) are counted as serums.',
     '  • Not included because they are not on the list: shampoos and conditioners outside curl ranges, hair masks, hot oil treatments, Vatika hair mayonnaise,',
-    '    L’Oréal Professionnel (salon range), brushes and other accessories.',
+    '    plain (virgin) coconut oil, L’Oréal Professionnel (salon range), brushes and other accessories.',
 ]:
     readme.append([line])
 readme['A1'].font = Font(bold=True, size=13)

@@ -90,7 +90,7 @@ HAIR_KINDS = ('Hair Cream', 'Hair Gel', 'Hair Serum', 'Hair Treatments & Mask', 
 
 # brands that sell hair products only: their "cream" is a hair cream even when the title does not say hair
 HAIR_ONLY = {'Vatika', 'Dabur Amla', 'Parachute', 'Brylcreem', 'Sunsilk', 'Pantene', 'Cantu', 'Elsada', 'Gatsby'}
-HENNA_COLOUR = r'\bhenna\b(?!.*\b(shampoo|conditioner|oil|cream|mask|extract|exract)\b)'
+HENNA_INGREDIENT = r'\b(shampoo|conditioner|cream|mask|extract|exract|hair oil)\b|\boil\b.*\bhenna\b|\bhenna ?(&|,|and )'
 
 
 # the retailer's product type, or the same idea read from the title when the retailer states none
@@ -110,7 +110,7 @@ def kind_of(name: str, product_type: str | None = None, brand: str | None = None
         return 'Shampoo'
     if re.search(r'\bconditioner\b|\bconditiner\b', n) and not re.search(r'\bleave', n):
         return 'Conditioner'
-    if re.search(HENNA_COLOUR, n) and not re.search(r'\bhenna (&|and)\b', n):
+    if re.search(r'\bhenna\b', n) and not re.search(HENNA_INGREDIENT, n):
         return 'Henna Colorants'
     if re.search(r'\bhair (colou?r|dye)\b|\bcolou?r naturals\b|\bexcellence\b|\bcasting\b|\bolia\b|\bintensive colou?r\b|\bcolou?r cr[eè]me?\b|\bpermanent\b.*\bcolou?r\b', n):
         return 'Permanent Colorants'
@@ -172,7 +172,7 @@ def groups_of(brand: str, name: str, product_type: str | None = None) -> list:
         out.append('Hair gel')
     if kind == 'Hair Cream' and 'Hair food' not in out and not re.search(r'\b(mayonnaise|removal|remover|colou?r|dye|bleach|studio line)\b', n):
         out.append('Hair cream')
-    if kind == 'Hair Oil' and not re.search(r'\b(hot oil|shampoo|conditioner|mask|soap|lotion|serum|spray|mist|edible|cooking|body|baby|massage)\b', n):
+    if kind == 'Hair Oil' and not re.search(r'\b(hot oil|shampoo|conditioner|mask|soap|lotion|serum|spray|mist|edible|cooking|body|baby|massage|virgin)\b', n):
         out.append('Hair oil')
     return out
 

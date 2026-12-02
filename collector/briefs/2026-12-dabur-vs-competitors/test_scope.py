@@ -90,6 +90,9 @@ class NahdiTitles(unittest.TestCase):
         self.check("Palmers Hair Cream Anti Dandruff 150 gm", ("Palmer's", "Hair food"))
         self.check("Parachute - Gold Cnut & Amla-Cream 140ml", ("Parachute", "Hair cream"))
         self.check("Sunsilk Hair Cream Curls Moisture Argan 275ml", ("Sunsilk", "Hair cream"))
+        self.check("Dabur Vatika Hair Cream Olive, Henna & Almond 210 Ml", ("Vatika", "Hair cream"))
+        self.check("Dabur Vatika Henna Natural Brown 60 gm", ("Vatika", "Powder hair colour"))
+        self.check("Parachute Advansed Hair Oil Coconut & Onion - 140 ml", ("Parachute", "Hair oil"))
         self.check("Olaplex Bonding Oil No7 30ml", ("Olaplex", "Hair oil"))
 
     def test_left_out(self):
@@ -101,6 +104,8 @@ class NahdiTitles(unittest.TestCase):
         self.check("Cantu Thick Detangle Comb", ("Cantu", None))
         self.check("Loreal Paris Infaillible 24h Tinted Serum 1 2 Rosy Light", ("L'Oréal", None))
         self.check("Dabur Herbolene Aloe Vera Gel Petroleum Jelly 540 ml", ("Dabur", None))
+        self.check("Parachute Naturalz Organic Virgin Coconut Oil - 200 ml", ("Parachute", None))
+        self.check("Parachute Virgin Coconut Oil 500 ml", ("Parachute", None))
 
     def test_pack_sizes_from_titles(self):
         packs = {
@@ -125,7 +130,8 @@ class MatchUps(unittest.TestCase):
         self.assertEqual(duel("Parachute", "Parachute Advansed Coconut Hair Oil With Biotin 300 ml"), scope.H2H["jawaher"])
         self.assertEqual(duel("Parachute", "Parachute Advansed Aloe Vera Enriched Coconut Hair Oil 250 ml"), scope.H2H["enriched"])
         self.assertEqual(duel("Parachute", "Parachute Advansed Almond Coconut Hair Oil 300 ml"), scope.H2H["enriched"])
-        for outside in ("Parachute Amla Keratin Hair Oil 500 ml", "Parachute Gold Hair Oil Thick Strong 400 ml", "Parachute Lite Coconut Hair Oil 150 ml", "Parachute Virgin Coconut Oil 500 ml"):
+        self.assertEqual(duel("Parachute", "Parachute Advansed Hair Oil Coconut & Onion - 140 ml"), scope.H2H["enriched"])
+        for outside in ("Parachute Amla Keratin Hair Oil 500 ml", "Parachute Gold Hair Oil Thick Strong 400 ml", "Parachute Lite Coconut Hair Oil 150 ml", "Parachute Hair Oil For Strong Hair 300 Ml"):
             self.assertIsNone(duel("Parachute", outside), outside)
         self.assertIsNone(scope.head_to_head("Vatika", "Hair cream", "Vatika Styling Hair Cream 140 ml"))
         self.assertIsNone(scope.head_to_head("Emami", "Hair oil", "Emami 7 Oils in One Hair Oil 200 ml"))

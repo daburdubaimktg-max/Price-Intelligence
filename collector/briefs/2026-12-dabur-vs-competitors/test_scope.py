@@ -1,7 +1,9 @@
 """The rules of the brief, pinned on real product titles.  Run:  python -m unittest discover -s collector/briefs/2026-12-dabur-vs-competitors"""
 import unittest
 
+import marketplace_rules
 import nahdi_rules
+import provider_rows
 import scope
 
 
@@ -94,6 +96,14 @@ class NahdiTitles(unittest.TestCase):
         self.check("Dabur Vatika Henna Natural Brown 60 gm", ("Vatika", "Powder hair colour"))
         self.check("Parachute Advansed Hair Oil Coconut & Onion - 140 ml", ("Parachute", "Hair oil"))
         self.check("Olaplex Bonding Oil No7 30ml", ("Olaplex", "Hair oil"))
+        # titles as the marketplaces write them
+        self.check("Gatsby Water Gloss Hyper Solid | Extra Strong Setting Power Gives Extreme Hairtsyles | 150gm", ("Gatsby", "Hair gel"))
+        self.check("Palmer's Coconut Oil Formula Moisture GRO Hairdress for Dry, Damaged Hair 150 g", ("Palmer's", "Hair food"))
+        self.check("Palmer's Hair Success Gro Treatment 100g", ("Palmer's", "Hair food"))
+        self.check("Tigi Bed Head Hair Stick, 2.57 Ounce", ("TIGI", "Hair wax"))
+        self.check("NIVEA SHOWER PURE IMPACT FOR MEN 250ML x2", ("Nivea", "Body wash"))
+        self.check("EKMIVEDA Ayurvedic Castor & Rosemary Oil For Hair Density With Bhringraj. Hair Loss Treatment For Women & Men, 70 mL", ("Ekmiveda (as written)", "Hair oil"))
+        self.check("Garnier Color Shampoo Retouch Permanent Hair Colour Dark Brown", ("Garnier", "Shampoo hair colour"))
 
     def test_left_out(self):
         self.check("Dabur Vatika Conditioner Henna Exract 400ml", ("Vatika", None))
@@ -106,6 +116,9 @@ class NahdiTitles(unittest.TestCase):
         self.check("Dabur Herbolene Aloe Vera Gel Petroleum Jelly 540 ml", ("Dabur", None))
         self.check("Parachute Naturalz Organic Virgin Coconut Oil - 200 ml", ("Parachute", None))
         self.check("Parachute Virgin Coconut Oil 500 ml", ("Parachute", None))
+        self.check("Garnier Color Sensation Root Retouch Hair Color, 5.0 Brown", ("Garnier", None))
+        self.check("Palmer's Cocoa Butter Formula Body Lotion 250 ml", ("Palmer's", None))
+        self.check("Vatika Naturals Hammam Zaith Hot Oil Treatment 500 g", ("Vatika", None))
 
     def test_pack_sizes_from_titles(self):
         packs = {
@@ -135,6 +148,95 @@ class MatchUps(unittest.TestCase):
             self.assertIsNone(duel("Parachute", outside), outside)
         self.assertIsNone(scope.head_to_head("Vatika", "Hair cream", "Vatika Styling Hair Cream 140 ml"))
         self.assertIsNone(scope.head_to_head("Emami", "Hair oil", "Emami 7 Oils in One Hair Oil 200 ml"))
+        # the two named ranges, as the marketplaces list them
+        self.assertEqual(duel("Vatika", "Vatika Naturals Jawaher Coconut Hair Oil 300ml , 100% Pure Coconut Oil for 10x Hair Nourishment"), scope.H2H["jawaher"])
+        self.assertEqual(duel("Vatika", "Vatika Sarv-Guna Sampanna Coconut Hair Oil, 150ml - Fights Greying & Split Ends"), scope.H2H["sampanna"])
+
+
+class Marketplaces(unittest.TestCase):
+    """Amazon and Noon: titles written by sellers, and several sellers for one product."""
+
+    def test_packs_are_read_from_seller_titles(self):
+        packs = {
+            ("Gatsby Japan Water Gloss Super Hard 30g each Pack of 9 Hair Styling Gel for Men Level 5", "Hair gel"): "9 x 30 g",
+            ("Gatsby Japan Water Gloss - Super Hard, 75g (Set of 4) , Hair Styling Gloss for Men", "Hair gel"): "4 x 75 g",
+            ("Bajaj Almond Drops Hair Oil, 3ml (Pack of 100)", "Hair oil"): "100 x 3 ml",
+            ("3x Brylcreem ORIGINAL LIGHT GLOSSY HOLD Mens Hair Styling Cream RED TUB 150ml", "Hair cream"): "3 x 150 ml",
+            ("Dove Pampering Shea Butter & Warm Vanilla Body Wash 500ml × 2Pcs", "Body wash"): "2 x 500 ml",
+            ("2 Pcs Hair Wax Stick(75gx2) Hair Pomade Stick", "Hair wax"): "2 x 75 g",
+            ("Henna Speedy Hair Dye Shampoo - Natural Brown #5, 4 x 30ml (Pack of 4)", "Shampoo hair colour"): "4 x 30 ml",
+            ("Dabur Vatika Enriched Coconut Hair Oil - 550 ml (275 ml x 2) , For Strong, Thick & Shiny Hair", "Hair oil"): "2 x 275 ml",
+            ("Dabur Almond Hair Oil 600ml (300ml*2)", "Hair oil"): "2 x 300 ml",
+            ("Vatika Naturals Repair & Restore Hair Serum 47ml , Black Seed, Castor & Garlic , Clear 47.0ml", "Hair serum"): "47 ml",
+            ("Guava & Ginger Baobab Oil Daily Hair Lotion (355 ml) – Daily Moisturizing Hair Lotion, 12 fl oz 354 ml", "Curls range"): "355 ml",
+            ("Dabur Amla Hair Oil (2x300 ml) , 10X Stronger Hair , Enriched with Amla", "Hair oil"): "2 x 300 ml",
+            ("Vatika Naturals Turkish Blackseed Hair Cream 140 ml x 2 , 2x Stronger Hair", "Hair cream"): "2 x 140 ml",
+            ("Parachute Advansed Keratin Protein Coconut Hair Oil, 300 ml + 170 ml", "Hair oil"): "300 ml + 170 ml",
+            ("Dabur Amla Hair Oil, 450ml + Free 45ml Amla Hair oil", "Hair oil"): "450 ml + 45 ml",
+            ("Pantene Pro-V Curlastic Sulfate-Free Shampoo 400ml + Deep Moisturizing Conditioner 360ml + Leave-On Cream 270ml", "Curls range"): "400 ml + 360 ml + 270 ml",
+            ("Cantu Tea Tree & Jojoba Hair & Scalp Oil With Shea Butter, 6 Fl Oz", "Curls range"): "177 ml",
+            ("Cantu Shea Butter For Natural Hair Define & Shine Custard,12Oz (340G)", "Curls range"): "340 g",
+            ("Dabur Amla Hair Oil For Strong, Long And Thick Hair 550 Ml, Multi, 550 Milliliter (Pack Of 1)", "Hair oil"): "550 ml",
+            # not said clearly: no pack rather than a guess
+            ("Olia No Ammonia 60% Oil-Rich Permanent Hair Color 2.0 Black 50g 50g 12ml", "Kit hair colour"): "",
+            ("Intensive Color Crème 3-65, Dark Chocolate 50+50+10ml", "Kit hair colour"): "",
+            ("Cantu Shea Butter Leave-In Conditioning Repair Cream – 453g 453kg", "Curls range"): "",
+            ("Garnier Fructis Sleek Shine Leave In Conditioning Cream 10.2 Ounce (3 Pack)", "Leave-in cream"): "",
+            ("Vatika Naturals Hair Oil", "Hair oil"): "",
+        }
+        for (title, group), expected in packs.items():
+            self.assertEqual(marketplace_rules.pack_of(title, group), (expected, ""), title)
+
+    def test_a_bundle_with_a_different_product_is_left_out(self):
+        for title, group in [
+            ("Nivea Bath Care Shower Gel Cool Kick for Men 250ml with Nivea Deo Cool Kick Roll On 50ml", "Body wash"),
+            ("Lux Body Wash Magical Orchid Body Wash 1L (1 Pack) & Lux Purple Magical Soap Bars 6 Pack (80g)", "Body wash"),
+            ("Emami 7 Oils In One Non Sticky Hair Oil 500ml And Emami Fair Handsome Long Lasting Radiance Cream 60g", "Hair oil"),
+            ("Vatika Naturals Hammam Zaith 1kg (Deep Conditioning) + Hair Serum 47ml (Frizz Control)", "Hair serum"),
+        ]:
+            self.assertEqual(marketplace_rules.pack_of(title, group), ("", marketplace_rules.BUNDLE), title)
+
+    def test_regular_offers_are_told_from_imports_and_other_sellers(self):
+        regular, other = marketplace_rules.REGULAR, marketplace_rules.OTHER
+        for delivery, expected in [
+            ("FREE delivery Fri, 4 Dec on your first orderOr fastest delivery Tomorrow, 3 Dec", regular),
+            ("FREE delivery within 15 mins on orders over SAR 50 with Prime", regular),
+            ("FREE delivery on your first orderTemporarily out of stock.", regular),
+            ("FREE delivery 12 - 15 DecShips from outside UAE", other),
+            ("FREE delivery Tue, 8 Dec on SAR 200 of eligible international itemsOr fastest delivery Sat, 5 Dec", other),
+            ("FREE delivery 8 - 10 Dec", other), ("SAR 12 delivery", other), ("", other), (None, other),
+        ]:
+            self.assertEqual(marketplace_rules.amazon_offer(delivery), expected, delivery)
+        self.assertEqual([marketplace_rules.noon_offer(seller) for seller in ("noon", "noon Grocery", "NOUR AL HUDA", "", None)], [regular, regular, other, other, other])
+        amazon = provider_rows.RETAILERS[("amazon", "ae")]
+        self.assertEqual(provider_rows.line_of("amazon", amazon, regular)[0], "Amazon.ae")
+        self.assertEqual(provider_rows.line_of("amazon", amazon, other)[:3], ("Amazon.ae (imports & seller-shipped)", "AE", "AED"))
+        self.assertEqual(provider_rows.line_of("noon", provider_rows.RETAILERS[("noon", "sa")], other)[0], "Noon KSA (other sellers)")
+
+    def test_noon_brand_codes(self):
+        self.assertEqual(provider_rows.noon_brand("vatika_naturals", "Mesmerizing Jasmine Body Wash"), "Vatika")
+        self.assertEqual(provider_rows.noon_brand("dabur", "Olive Enriched Hair Oil 300ml"), "Vatika", "“Enriched Hair Oil” is Vatika's range; Noon files it under Dabur")
+        self.assertEqual(provider_rows.noon_brand("dabur", "Amla Hair Oil For Long Strong And Dark Hair 300ml"), "Dabur Amla")
+        self.assertEqual(provider_rows.noon_brand("dabur", "Jasmine Hair Oil 300ml"), "Dabur", "nothing in the name says whose jasmine oil this is")
+        self.assertEqual(provider_rows.noon_brand("schwarzkopf", "Got2b Glued Spiking Wax"), None)
+        self.assertEqual(provider_rows.noon_brand("schwarzkopf", "Palette Intensive Color Creme 5-68"), "Palette")
+        self.assertEqual(provider_rows.noon_brand("head_and_shoulders", "Anti-Dandruff Shampoo"), None)
+
+    def test_groups_read_from_marketplace_titles(self):
+        group = provider_rows.group_of
+        self.assertEqual(group("Vatika", "Oil Fusion Colouring Kit"), "Kit hair colour")
+        self.assertEqual(group("Vatika", "Permanent Hair Color Creme Colouring Cream Tube + Developer Milk Bottle"), "Kit hair colour", "a kit that names its developer")
+        self.assertIsNone(group("Garnier", "Garnier Olia Developer 60 ml"), "a developer on its own")
+        self.assertEqual(group("L'Oréal", "L'Oreal Paris Elvive Extraordinary Oil Serum 100 ml", "hair serum"), "Hair serum")
+        self.assertIsNone(group("Dettol", "Dettol Antibacterial Soap Bar Multipack, 2 X 100g, Total 200g, Body Cleanser"))
+        self.assertIsNone(group("Nivea", "Complete Summer Regime Kit Soft 300Ml Moisturizing Cream & Water Lily 250Ml Refreshing Shower Gel"))
+        self.assertIsNone(group("Indē Wild", "indē wild Champi Sleek Stick , Hair Taming Stick With Champi Oil Concentrate"))
+        self.assertIsNone(group("Garnier", "Garnier Ultra Doux Shampoo Colour Argan Cranberry 300 ml"), "a care shampoo for coloured hair")
+        self.assertEqual(group("Garnier", "Men Shampoo Color 1.0 Natural Black 20ml"), "Shampoo hair colour")
+        self.assertEqual(scope.brand_of("Royal Henna Hair Colour 10-Pieces, Red"), "Royal")
+        self.assertIsNone(scope.brand_of("Royal Herbs Henna 500g"), "another brand that starts with the same word")
+        self.assertTrue(provider_rows.only_a_brand("L'Oreal Paris", "L'Oréal"))
+        self.assertFalse(provider_rows.only_a_brand("L'Oreal Paris Excellence Creme 4 Brown", "L'Oréal"))
 
 
 if __name__ == "__main__":

@@ -94,10 +94,30 @@ How the figures are made:
   compared by the unit most of their listings share; millilitres are never set against grams.
 - A product group holds different products, variants and pack sizes, so these are comparisons between ranges. Every
   comparison sheet says so in its first line. *Head to head by pack* is the closest to like for like.
+- In *Own vs competitors* the gap in % stays empty where a side has fewer than 3 listings priced by that unit: one
+  or two products are not a range. Both medians are still shown, with the number of listings behind each.
 - Every line stays within one market and one currency. Prices are never converted or mixed.
 - Only a price that was actually read counts. A brand without a product page has no figures; an optional *Brands*
   sheet in `products-to-track.xlsx` (columns *Category*, *Brand*, *Own / competitor*, *Note*) makes such brands
   appear in *Coverage* with "No product page on the list".
+
+### Marketplaces: lines that are kept apart
+
+A marketplace lists one product several times — once from its own stock, again from importers and other sellers
+at a multiple of the price. Counted together, those repeats decide every median. Such offers therefore go on a
+retailer line of their own ("Noon UAE (other sellers)"), and the optional column *In market comparisons* of the
+*Retailers* sheet says **No** for that line:
+
+- it is left out of the market-wide sheets — *Charts*, *Own vs competitors*, *Group by brand*, *Group by pack
+  size*, *Brand summary* — and each of them names the lines it leaves out;
+- it keeps its own lines in *By brand and retailer* and the head-to-head sheets, and every one of its prices stays
+  in *Latest prices* and *Price history*.
+
+Without the column every line counts, as before.
+
+Prices that did not come from this collector — a data provider's results for a site that cannot be read directly —
+can sit in the same record: every line names its source under *Collected by*, the first line of the workbook counts
+the two kinds separately, and *Latest prices* shows the *Seller* where a marketplace names one.
 
 ## Adding products and retailers
 
@@ -105,7 +125,8 @@ How the figures are made:
   the page. The listing code can be any text that is unique in the list. Fill in *Own / competitor*, *Category* and
   *Pack* if the product should take part in the comparisons.
 - A new retailer: add a row to the *Retailers* sheet (name, market, currency, the market's UTC offset, *Collect*,
-  pause) and its product pages to *Products*. Try it with `--retailer "Name" --limit 5` first.
+  pause, and optionally *In market comparisons*) and its product pages to *Products*. Try it with
+  `--retailer "Name" --limit 5` first.
 
 ## Loading the prices into the tracker app
 

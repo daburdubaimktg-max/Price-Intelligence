@@ -251,6 +251,8 @@ def read_watchlist(path: Path) -> tuple[dict[str, dict], list[dict]]:
                 "offset": number(row.get("UTC offset (hours)")) or 0.0,
                 "collect": yes(row.get("Collect")),
                 "pause": max(MIN_PAUSE_SECONDS, number(row.get("Pause (seconds)")) or 3.0),
+                # No keeps a line out of the market-wide comparisons (a marketplace's reseller offers); it keeps its own lines per retailer
+                "in_market": yes(row.get("In market comparisons")) if row.get("In market comparisons") not in (None, "") else True,
             }
         products = []
         for row in _table(wb["Products"]):
@@ -696,6 +698,7 @@ class _Tally:
 
 
 NO_SHARED_UNIT = "no shared unit"
+MIN_FOR_GAP = 3  # a gap between two group medians is shown when each side has at least this many listings with that unit
 
 
 def _shared_basis(a: _Tally, b: _Tally) -> str:
@@ -739,22 +742,31 @@ def _bar_chart(title: str, axis: str, height: float, width: float) -> BarChart:
     return bars
 
 
+def _not_counted(apart, compared: list[tuple[dict, dict]]) -> str:
+    """A sentence for the notes of the market-wide sheets: which retailer lines they leave out."""
+    names = sorted(set(apart) & {product["retailer"] for product, _ in compared})
+    return f" Not counted here: {', '.join(names)} (lines kept apart in the product list; they have their own lines in “By brand and retailer”)." if names else ""
+
+
 NOT_LIKE_FOR_LIKE = (
     "Not a like-for-like comparison: a group holds different products, variants and pack sizes. Unit prices (per 100 ml, per 100 g or per pack) "
     "make them comparable, they do not make them the same product. Each line stays within one market and one currency."
 )
 
 
-def _comparison_sheets(wb: Workbook, charts, compared: list[tuple[dict, dict]], checked: str) -> None:
+def _comparison_sheets(wb: Workbook, charts, compared: list[tuple[dict, dict]], checked: str, apart: frozenset = frozenset()) -> None:
     """
     Own brands against competitors, from the latest price of every listing: per product group, per brand, per
     retailer, and for the match-ups named in the “Compare group” column of the product list.
     A key always carries the currency, so prices in two currencies never meet in one figure.
+    Retailer lines named in `apart` stay out of the market-wide sheets and keep their lines in the per-retailer ones.
     """
+    pooled = [(product, last) for product, last in compared if product["retailer"] not in apart]
+    not_counted = _not_counted(apart, compared)
 
-    def pairs(key_of, only=None) -> dict[tuple, tuple[_Tally, _Tally]]:
+    def pairs(key_of, only=None, selection=None) -> dict[tuple, tuple[_Tally, _Tally]]:
         out: dict[tuple, tuple[_Tally, _Tally]] = {}
-        for product, last in compared:
+        for product, last in (compared if selection is None else selection):
             if only and not only(product):
                 continue
             key = (*key_of(product), last["Currency"])
@@ -762,14 +774,16 @@ def _comparison_sheets(wb: Workbook, charts, compared: list[tuple[dict, dict]], 
             (own if product["ownership"] == "Own" else competitors).add(product, last)
         return out
 
-    def side_by_side(title: str, labels: list[str], widths: list[int], key_of, only=None, note: str = NOT_LIKE_FOR_LIKE):
+    def side_by_side(title: str, labels: list[str], widths: list[int], key_of, only=None, note: str = NOT_LIKE_FOR_LIKE, selection=None, least: int = 1):
+        """`least`: how many listings with the shared unit each side needs before a gap between the two medians is shown."""
         rows = []
-        for key, (own, competitors) in sorted(pairs(key_of, only).items()):
+        for key, (own, competitors) in sorted(pairs(key_of, only, selection).items()):
             basis = _shared_basis(own, competitors)
             own_unit, competitor_unit = own.median(basis), competitors.median(basis)  # both None without a shared unit
+            enough = min(own.count(basis), competitors.count(basis)) >= least
             rows.append(
                 [*key[:-1], own.listings, competitors.listings, own.share, competitors.share, own.discount, competitors.discount, own_unit, competitor_unit,
-                 _versus(own_unit, competitor_unit), basis, key[-1], own.count(basis), competitors.count(basis)]
+                 _versus(own_unit, competitor_unit) if enough else None, basis, key[-1], own.count(basis), competitors.count(basis)]
             )
         n = len(labels)
         sheet = _sheet(
@@ -785,7 +799,7 @@ def _comparison_sheets(wb: Workbook, charts, compared: list[tuple[dict, dict]], 
 
     def by_brand(title: str, with_retailer: bool) -> None:
         tallies: dict[tuple, _Tally] = defaultdict(_Tally)
-        for product, last in compared:
+        for product, last in (compared if with_retailer else pooled):
             scope = (product["market"], product["retailer"]) if with_retailer else (product["market"],)
             group = (*scope, product["category"] or "(no category)", last["Currency"])
             for brand in (product["brand"] or "(no brand)", "All own brands" if product["ownership"] == "Own" else "All competitors"):
@@ -811,7 +825,7 @@ def _comparison_sheets(wb: Workbook, charts, compared: list[tuple[dict, dict]], 
             [*([9, 24, 24] if with_retailer else [9, 24]), 24, 13, 10, *([] if with_retailer else [9]), 9, 10, 10, 10, 10, 10, 13, 12, 9, 11],
             rows,
             {n + 1: ONE_DECIMAL, n + 2: ONE_DECIMAL, n + 3: PRICE, n + 4: PRICE, n + 5: PRICE, n + 6: ONE_DECIMAL},
-            note=f"{NOT_LIKE_FOR_LIKE} Latest price of every listing, checked {checked}.",
+            note=f"{NOT_LIKE_FOR_LIKE}{'' if with_retailer else not_counted} Latest price of every listing, checked {checked}.",
         )
 
     def by_pack(title: str, labels: list[str], widths: list[int], key_of, selection: list, note: str) -> None:
@@ -872,7 +886,9 @@ def _comparison_sheets(wb: Workbook, charts, compared: list[tuple[dict, dict]], 
             return anchor_row
         return anchor_row + int(height / 0.5) + 3
 
-    sheet, rows, n = side_by_side("Own vs competitors", ["Market", "Product group"], [9, 24], lambda p: (p["market"], p["category"] or "(no category)"))
+    sheet, rows, n = side_by_side("Own vs competitors", ["Market", "Product group"], [9, 24], lambda p: (p["market"], p["category"] or "(no category)"),
+                                  note=f"{NOT_LIKE_FOR_LIKE} The gap in % is left empty where a side has fewer than {MIN_FOR_GAP} listings with that unit.{not_counted}",
+                                  selection=pooled, least=MIN_FOR_GAP)
     everything = (0, len(rows) - 1)
     row = chart(sheet, everything, (1, n), {n + 3: "Own brands", n + 4: "Competitors"}, "Share of the range on offer: own brands and competitors",
                 "% of listings on offer at the last check", 5, share=True)
@@ -881,8 +897,8 @@ def _comparison_sheets(wb: Workbook, charts, compared: list[tuple[dict, dict]], 
     by_brand("Group by brand", with_retailer=False)
     by_brand("By brand and retailer", with_retailer=True)
     by_pack(
-        "Group by pack size", ["Market", "Product group"], [9, 24], lambda p: (p["market"], p["category"] or "(no category)"), compared,
-        f"Shelf prices of the same pack size side by side, all retailers of a market together. Same size, not the same product: variants differ. Checked {checked}.",
+        "Group by pack size", ["Market", "Product group"], [9, 24], lambda p: (p["market"], p["category"] or "(no category)"), pooled,
+        f"Shelf prices of the same pack size side by side, all retailers of a market together. Same size, not the same product: variants differ.{not_counted} Checked {checked}.",
     )
 
     # ---- the match-ups named in the product list ("Compare group" column) --------------------------
@@ -927,7 +943,7 @@ def _comparison_sheets(wb: Workbook, charts, compared: list[tuple[dict, dict]], 
         [62, 9, 24, 13, 14, 56, 12, 10, 9, 12, 10, 9, 8, 26, 12, 9, 12, 60],
         detail,
         {7: PRICE, 8: PRICE, 10: PRICE, 11: ONE_DECIMAL, 16: DATE},
-        note="Every product behind the head-to-head figures, with the price last read from its page.",
+        note="Every product behind the head-to-head figures, with its latest price.",
     )
 
 
@@ -1030,15 +1046,16 @@ def build_workbook(folder: Path) -> Path:
                 _date(last["Local date"]) if last else None, last["Local time"] if last else "", last["Collected by"] if last else "Not checked yet",
                 earlier, round((current - earlier) / earlier * 100, 1) if earlier and current is not None else None,
                 len(prices), min(prices) if prices else None, max(prices) if prices else None, _date(rows[0]["Local date"]) if rows else None,
-                "Yes" if product["track"] else "No", product["compare"], product["code"], product["url"],
+                "Yes" if product["track"] else "No", product["compare"], product["code"], product["url"], last.get("Seller", "") if last else "",
             ]
         )
 
     # ---- by brand and market: how much of the range is on offer -------------------------------
+    apart = frozenset(name for name, retailer in retailers.items() if not retailer["in_market"])
     groups: dict[tuple, dict] = {}
     for product in products:
         last = latest_of.get(product["code"])
-        if not last:
+        if not last or product["retailer"] in apart:
             continue
         key = (product["market"], product["ownership"] or "", product["brand"] or "(no brand)")
         g = groups.setdefault(key, {"listings": 0, "offers": 0, "discounts": [], "last": ""})
@@ -1073,8 +1090,12 @@ def build_workbook(folder: Path) -> Path:
     title = WriteOnlyCell(readme, value="Price tracker — built by the Python price collector")
     title.font = Font(bold=True, size=13)
     readme.append([title])
+    # who made a price check is written on its line; a record can also hold prices a data provider supplied
+    read_here = sum(1 for row in history if row.get("Collected by") == COLLECTED_BY)
+    elsewhere = f", {len(history) - read_here:,} from other sources (the “Collected by” column names them)" if len(history) > read_here else ""
     lines = [
-        f"Rebuilt on {utc_now().strftime('%d %b %Y at %H:%M')} UTC: {len(history):,} price checks, {len(own):,} of them made by this collector; the newest is from {newest or 'never'}.",
+        f"Rebuilt on {utc_now().strftime('%d %b %Y at %H:%M')} UTC: {len(history):,} price checks — {read_here:,} read from the sites by this collector{elsewhere}; "
+        f"the newest is from {newest or 'never'}.",
         "",
     ]
     if comparison:
@@ -1092,7 +1113,8 @@ def build_workbook(folder: Path) -> Path:
             "Head to head products  every product behind the head-to-head figures.",
         ]
     lines += [
-        "Latest prices          one line per product page: the last price read, its unit price, the price before it changed, lowest and highest seen.",
+        "Latest prices          one line per product page: the last price read, its unit price, the price before it changed, lowest and highest seen;",
+        "                       “Collected by” says whether this collector read the page or a data provider supplied the price, “Seller” who sells it on a marketplace.",
         "Price changes          every time a price differed from the check before it.",
         "Brand summary          per market and brand: how much of the range is on offer at the last check, and the average discount.",
         "Coverage               per category and brand: product pages on the list and prices read, per retailer.",
@@ -1107,10 +1129,18 @@ def build_workbook(folder: Path) -> Path:
             "  • A product group holds different products, variants and pack sizes. The comparisons are between ranges, not between identical products.",
             "  • Unit price = price per 100 ml or per 100 g, read from the pack size on the list; per pack where the pack states no volume or weight (a colour kit).",
             "    Two sides are compared by the unit most of their listings share; the last two columns say how many listings that covers.",
+            f"    In “Own vs competitors” the gap in % stays empty where a side has fewer than {MIN_FOR_GAP} such listings: one or two products are not a range.",
             "  • “On offer” = the page showed a price below the regular price, or an offer wording. Average discount counts only listings with a price cut.",
             "  • Every figure stays within one market and one currency. Prices are never converted and never mixed across currencies.",
-            "",
         ]
+        if _not_counted(apart, compared):
+            lines += [
+                "  • Marketplace lines kept apart. A retailer line marked No under “In market comparisons” (Retailers sheet of the product list) holds offers that repeat",
+                "    products of another line at other prices — imports, resellers. It is left out of the market-wide sheets (Charts, Own vs competitors, Group by brand,",
+                "    Group by pack size, Brand summary) and keeps its own lines in By brand and retailer, the head-to-head sheets, Latest prices and Price history.",
+                "    " + _not_counted(apart, compared).strip(),
+            ]
+        lines.append("")
     lines += [
         "Do not edit this workbook: it is rebuilt after every run and your changes would be lost. The collector's record is price-history.csv",
         "(that file can be imported into the tracker app as it is); tracker-history.csv holds what the tracker already had; the list of products",
@@ -1142,14 +1172,17 @@ def build_workbook(folder: Path) -> Path:
         charts.page_setup.fitToWidth = 1
         charts.page_setup.fitToHeight = 0
         charts.sheet_properties.pageSetUpPr.fitToPage = True
-        _comparison_sheets(wb, charts, compared, checked)
+        left_out = _not_counted(apart, compared)
+        if left_out:
+            charts.append([f"The market-wide charts follow “Own vs competitors”.{left_out}"])
+        _comparison_sheets(wb, charts, compared, checked, apart)
 
     _sheet(
         wb, "Latest prices",
         ["Retailer", "Market", "Brand", "Own / competitor", "Category", "Product", "Pack", "Current price", "Unit price", "Unit", "Regular price", "Discount %", "On offer",
          "Offer wording", "Availability", "Currency", "Last checked", "Time", "Collected by", "Price before the last change", "Change %", "Price checks", "Lowest seen",
-         "Highest seen", "First checked", "Tracked", "Compare group", "Listing code", "Product page"],
-        [22, 8, 16, 12, 18, 46, 11, 10, 9, 11, 10, 9, 8, 26, 12, 9, 12, 7, 30, 12, 9, 8, 9, 9, 12, 8, 30, 15, 60],
+         "Highest seen", "First checked", "Tracked", "Compare group", "Listing code", "Product page", "Seller"],
+        [22, 8, 16, 12, 18, 46, 11, 10, 9, 11, 10, 9, 8, 26, 12, 9, 12, 7, 30, 12, 9, 8, 9, 9, 12, 8, 30, 15, 60, 22],
         latest_rows,
         {7: PRICE, 8: PRICE, 10: PRICE, 11: ONE_DECIMAL, 16: DATE, 19: PRICE, 20: ONE_DECIMAL, 22: PRICE, 23: PRICE, 24: DATE},
     )

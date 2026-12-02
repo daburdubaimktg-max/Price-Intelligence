@@ -34,7 +34,7 @@ BRAND_WORDS = {
     'Lux': r'lux', 'Nivea': r'nivea', 'Lifebuoy': r'lifebuoy|lifebouy', 'Dettol': r'dettol', "Johnson's": r"johnson'?s?|johnson & johnson", 'Cosmo': r'cosmo', 'Dove': r'dove',
     'Parachute': r'parachute', 'Himalaya': r'himalaya', 'Brylcreem': r'brylcreem', 'Sunsilk': r'sunsilk', 'Garnier': r'garnier|ganier|olia|ultra ?doux|colou?r naturals|fructis',
     "L'Oréal": r"l ?'?or[eé]al|elvive|elseve|excellence|casting|preference|magic retouch", 'Pantene': r'pantene', 'Energy': r'energy', 'Cantu': r'cantu', "Palmer's": r"palmer'?s",
-    'Black Gold': r'black gold', 'Royal': r'royal', 'Henna Speedy': r'henna speedy|speedy', 'VIP': r'vip', 'Palette': r'palette',
+    'Black Gold': r'black gold', 'Royal': r'royal(?! herbs| jelly| oud)', 'Henna Speedy': r'henna speedy|speedy', 'VIP': r'vip', 'Palette': r'palette',
     'Elsada': r'elsada', 'Gatsby': r'gatsby', 'IKT': r'ikt', 'TIGI': r'tigi|bed head', 'Emami': r'emami', 'Indē Wild': r'ind[eē] ?wild|indie ?wild',
     'Olaplex': r'olaplex', 'Gisou': r'gisou', 'Bajaj': r'bajaj', 'Ekmiveda (as written)': r'ekmiveda|ekam ?veda',
 }
@@ -82,12 +82,15 @@ def brand_of(name: str, retailer_brand: str | None = None):
 
 COLOUR_SHAMPOO = r'\b(colou?r|dye)(ing)? shampoo\b|\bshampoo[ -]?(in )?(hair )?(colou?r|dye)\b'
 NOT_HAIR = r'\b(face|facial|skin|eye|lip|body lotion|body oil|hand|foot|deodorant|roll[ -]?on|antiperspirant|soap|toothpaste|toothbrush|mouthwash|baby oil|massage|cooking|edible|sunscreen|sun ?block|shaving|shave|razor|perfume|eau de|beard|mustache|moustache)\b'
-NOT_BODY_WASH = r'\b(hand ?wash|face ?wash|facial|intimate|feminine|baby|kids|laundry|dish|mouth|bath salt|bubble bath|soak)\b'
+NOT_BODY_WASH = r'\b(hand ?wash|face ?wash|facial|intimate|feminine|baby|kids|laundry|dish|mouth|bath salt|bubble bath|soak|soap bars?|bar soap|bathing bars?|beauty bars?|regime|gift ?set)\b'
 ACCESSORY = r'\b(brush|comb|wrap|bonnet|cap|scarf|towel|pillow|pillowcase|durag|clips?|bands?|scrunchies?|pick|diffuser|turban)\b'
 LEAVE_IN = r'\bleave[ -]?(in|on)\b|\boil replacement\b|\bno[ -]rinse\b'
 CURLS = r'\bcurl(s|y|ing|astic)?\b|\bcoil(s|y)?\b|\bwaves\b'
 HAIR_KINDS = ('Hair Cream', 'Hair Gel', 'Hair Serum', 'Hair Treatments & Mask', 'Hair Oil', 'Hair Spray', 'Shampoo', 'Conditioner', '')
 
+BODY_WASH_BRANDS = {'Lux', 'Nivea', 'Lifebuoy', 'Dettol', "Johnson's", 'Dove', 'Cosmo'}
+# Palmer's hair jars: its Hair Food Formula and the sister formulas sold beside it (retailers name them differently)
+PALMERS_JAR = r'\bhair ?food\b|\bhairdress\b|\bhair success\b|\bmoisture gro\b|\bbergamot\b|\bpressing oil\b|\bhair cream\b|\bhair silk\b'
 # brands that sell hair products only: their "cream" is a hair cream even when the title does not say hair
 HAIR_ONLY = {'Vatika', 'Dabur Amla', 'Parachute', 'Brylcreem', 'Sunsilk', 'Pantene', 'Cantu', 'Elsada', 'Gatsby'}
 HENNA_INGREDIENT = r'\b(shampoo|conditioner|cream|mask|extract|exract|hair oil)\b|\boil\b.*\bhenna\b|\bhenna ?(&|,|and )'
@@ -96,13 +99,16 @@ HENNA_INGREDIENT = r'\b(shampoo|conditioner|cream|mask|extract|exract|hair oil)\
 # the retailer's product type, or the same idea read from the title when the retailer states none
 def kind_of(name: str, product_type: str | None = None, brand: str | None = None) -> str:
     n = clean(name)
+    if re.search(r'\bshampoo\b', n) and re.search(r'\bultra ?doux\b|\bfructis\b|\bcolou?r (protect|care|radiance|vive|last)\b', n):
+        return 'Shampoo'  # a care shampoo for coloured hair ("Ultra Doux Shampoo Colour Argan & Cranberry"), not a colouring shampoo
     if re.search(COLOUR_SHAMPOO, n):
         return 'Permanent Colorants'
     if re.search(r'\bhair serum\b', n) and product_type in ('Hair Oil', 'Hair Cream', 'Hair Treatments & Mask', ''):
         return 'Hair Serum'
     if product_type:
         return product_type
-    if re.search(r'\bbody ?wash\b|\bshower (gel|cream|oil|foam|mousse)\b|\bshower\b.*\b(gel|cream)\b|\bbody cleanser\b|\bbath gel\b|\bbath (&|and) shower\b', n):
+    if re.search(r'\bbody ?wash\b|\bshower (gel|cream|oil|foam|mousse)\b|\bshower\b.*\b(gel|cream)\b|\bbody cleanser\b|\bbath gel\b|\bbath (&|and) shower\b', n) \
+            or (brand in BODY_WASH_BRANDS and re.search(r'\bshower\b', n) and not re.search(r'\b(cap|head|filter|scrub|puff|sponge)\b', n)):
         return 'Shower Gel & Body Wash'
     if re.search(r'\bshampoo\b', n) and re.search(r'\bcolou?r\b|\bdye\b', n) and not re.search(r'\b(colou?red|colou?r protect|protect)\b', n):
         return 'Permanent Colorants'
@@ -112,10 +118,14 @@ def kind_of(name: str, product_type: str | None = None, brand: str | None = None
         return 'Conditioner'
     if re.search(r'\bhenna\b', n) and not re.search(HENNA_INGREDIENT, n):
         return 'Henna Colorants'
-    if re.search(r'\bhair (colou?r|dye)\b|\bcolou?r naturals\b|\bexcellence\b|\bcasting\b|\bolia\b|\bintensive colou?r\b|\bcolou?r cr[eè]me?\b|\bpermanent\b.*\bcolou?r\b', n):
+    if re.search(r'\bhair (colou?r|dye)\b|\bcolou?r naturals\b|\bexcellence\b|\bcasting\b|\bolia\b|\bintensive colou?r\b|\bcolou?r cr[eè]me?\b|\bpermanent\b.*\bcolou?r\b|\bcolou?ring (kit|cream)\b', n):
         return 'Permanent Colorants'
     if re.search(r'\bhot oil\b|\bmask\b|\bmasque\b|\bmsk\b|\bmayonnaise\b', n):
         return 'Hair Treatments & Mask'
+    if brand == 'Gatsby' and re.search(r'\bwater gloss\b', n):
+        return 'Hair Gel'
+    if brand == "Palmer's" and re.search(PALMERS_JAR, n) and not re.search(r'\b(shampoo|conditioner|gel|spray|serum|lotion|body|pack)\b', n):
+        return 'Hair Cream'
     if re.search(r'\bserum\b', n) and not re.search(r'\bcream\b', n):
         return 'Hair Serum'
     # Dabur Amla's small "Snake Oil" bottles (heat protect, split end seal, repair therapy) are its serum range
@@ -129,9 +139,11 @@ def kind_of(name: str, product_type: str | None = None, brand: str | None = None
         return 'Hair Gel'
     if brand in HAIR_ONLY and re.search(r'\bcream\b', n) and not re.search(NOT_HAIR, n):
         return 'Hair Cream'
+    if re.search(r'\bhair oi(l|ls)\b|\boil for hair\b|\boil\b.*\bfor hair\b', n):
+        return 'Hair Oil'
     if re.search(r'\btreatment\b', n):
         return 'Hair Treatments & Mask'
-    if re.search(r'\bhair oi(l|ls)\b|\boil\b', n):
+    if re.search(r'\boil\b', n):
         return 'Hair Oil'
     return ''
 
@@ -144,7 +156,9 @@ def groups_of(brand: str, name: str, product_type: str | None = None) -> list:
     if kind == 'Shower Gel & Body Wash':
         return [] if re.search(NOT_BODY_WASH, n) else ['Body wash']
     if kind in ('Permanent Colorants', 'Henna Colorants'):
-        if re.search(r'\b(remover|developer|oxidant|spray|concealer|retouch|mascara)\b', n) or (re.search(r'\bbleach\b', n) and not re.search(r'\b(without|no) bleach\b', n)):
+        if re.search(r'\b(remover|oxidant|spray|concealer|mascara)\b|\bmagic retouch\b|\broot (retouch|rescue|touch)', n) or (re.search(r'\bbleach\b', n) and not re.search(r'\b(without|no) bleach\b', n)):
+            return []
+        if re.search(r'\bdeveloper\b', n) and not re.search(r'\b(cream|cr[eè]me|kit|tube)\b', n):  # a developer on its own, not a kit that names its developer
             return []
         if re.search(r'\bshampoo\b', n):
             return ['Shampoo hair colour']
@@ -158,7 +172,7 @@ def groups_of(brand: str, name: str, product_type: str | None = None) -> list:
             return []
         if kind == 'Hair Serum' and brand not in HAIR_ONLY and brand != 'Energy' and not re.search(r'\bhair\b|\belvive\b|\belseve\b|\bextraordinary\b|\bfrizz\b|\bsplit\b|\bkeratin\b|\bbond\b', n):
             return []
-    if re.search(r'\bwax\b', n) and kind in ('Hair Gel', 'Hair Cream', ''):
+    if re.search(r'\bwax\b|\bhair stick\b', n) and kind in ('Hair Gel', 'Hair Cream', ''):
         return ['Hair wax']
     if kind in ('Hair Cream', 'Hair Treatments & Mask', '') and (re.search(r'\bhair food\b', n) or (brand == "Palmer's" and kind == 'Hair Cream')):
         out.append('Hair food')
@@ -172,7 +186,7 @@ def groups_of(brand: str, name: str, product_type: str | None = None) -> list:
         out.append('Hair gel')
     if kind == 'Hair Cream' and 'Hair food' not in out and not re.search(r'\b(mayonnaise|removal|remover|colou?r|dye|bleach|studio line)\b', n):
         out.append('Hair cream')
-    if kind == 'Hair Oil' and not re.search(r'\b(hot oil|shampoo|conditioner|mask|soap|lotion|serum|spray|mist|edible|cooking|body|baby|massage|virgin)\b', n):
+    if kind == 'Hair Oil' and not re.search(r'\b(hot oil|shampoo|conditioner|mask|soap|lotion|serum|spray|mist|edible|cooking|body|baby|massage|virgin|stick|toothpaste|paste)\b', n):
         out.append('Hair oil')
     return out
 

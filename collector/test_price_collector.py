@@ -175,5 +175,149 @@ class WorkbookFromTheRecord(unittest.TestCase):
         self.assertFalse((self.folder / pc.RUNS_FILE).exists())
 
 
+class Comparisons(unittest.TestCase):
+    """Own brands against competitors: what the comparison sheets say, and what they refuse to say."""
+
+    PRODUCT_COLUMNS = ["Listing code", "Retailer", "Market", "Currency", "Brand", "Own / competitor", "Category", "Product", "Pack", "Barcode", "Product page", "Track", "Compare group"]
+
+    def build(self, products, checks, retailers=None, brands=None, runs=None, problems=None):
+        folder = Path(tempfile.mkdtemp())
+        wb = Workbook()
+        wb.remove(wb.active)
+        sheet = wb.create_sheet("Retailers")
+        sheet.append(["Retailer", "Market", "Currency", "UTC offset (hours)", "Collect", "Pause (seconds)"])
+        for row in retailers or [["Shop A", "AE", "AED", 4, "No", 3]]:
+            sheet.append(row)
+        sheet = wb.create_sheet("Products")
+        sheet.append(self.PRODUCT_COLUMNS)
+        for row in products:
+            sheet.append(row + [""] * (len(self.PRODUCT_COLUMNS) - len(row)))
+        if brands is not None:
+            sheet = wb.create_sheet("Brands")
+            sheet.append(["Category", "Brand", "Own / competitor", "Note"])
+            for row in brands:
+                sheet.append(row)
+        wb.save(folder / pc.WATCHLIST_FILE)
+        by_code = {row[0]: row for row in products}
+        history = []
+        for code, price, regular in checks:
+            discount = round((regular - price) / regular * 100, 1) if regular and regular > price else None
+            history.append({"Retailer": by_code[code][1], "Market": by_code[code][2], "Listing code": code, "Observed at": "2026-12-02T08:00:00Z", "Local date": "2026-12-02",
+                            "Local time": "12:00", "Current price": price, "Regular price": regular, "Discount %": discount, "Currency": by_code[code][3],
+                            "On offer": "Yes" if discount else "No", "Promo description": "", "Availability": "In stock", "Collected by": pc.COLLECTED_BY, "Run ID": "run-test"})
+        pc.append_history(folder / pc.HISTORY_FILE, history)
+        pc.append_csv(folder / pc.RUNS_FILE, pc.RUN_COLUMNS, runs or [])
+        pc.append_csv(folder / pc.PROBLEMS_FILE, pc.PROBLEM_COLUMNS, problems or [])
+        pc.build_workbook(folder)
+        return load_workbook(folder / pc.WORKBOOK_FILE)
+
+    @staticmethod
+    def table(wb, sheet):
+        """The lines of a sheet as dictionaries; a comparison sheet carries its note on line 1 and its header on line 2."""
+        values = list(wb[sheet].iter_rows(values_only=True))
+        top = 1 if len([v for v in values[0] if v is not None]) == 1 and len(values) > 1 else 0
+        return [dict(zip(values[top], row)) for row in values[top + 1:]]
+
+    def product(self, code, brand, side, pack, group="Hair oil", retailer="Shop A", market="AE", currency="AED", compare=""):
+        return [code, retailer, market, currency, brand, side, group, f"{brand} {group} {pack}", pack, "", f"https://shop.example/p/{code}", "Yes", compare]
+
+    def test_pack_sizes_and_unit_prices(self):
+        self.assertEqual([pc.pack_amount(p) for p in ["2 x 500 ml", "150 g", "1 Litre", "400 ml + 200 ml", "1.5 kg", "6 x 10 g", "300ML"]],
+                         [(1000.0, "ml"), (150.0, "g"), (1000.0, "ml"), (600.0, "ml"), (1500.0, "g"), (60.0, "g"), (300.0, "ml")])
+        self.assertEqual([pc.pack_amount(p) for p in ["1 pkt", "", None, "400 ml + 50 g"]], [None, None, None, None], "no volume or weight, or two different units, is not guessed")
+        self.assertEqual(pc.unit_price(16.0, "200 ml"), (8.0, "per 100 ml"))
+        self.assertEqual(pc.unit_price(12.0, "2 x 150 g"), (4.0, "per 100 g"))
+        self.assertEqual(pc.unit_price(41.7, "1 pkt"), (41.7, "per pack"), "a colour kit is compared by its own price")
+        self.assertIsNone(pc.unit_price(None, "200 ml"))
+        self.assertEqual([pc.pack_label(p) for p in ["300ML", "2x300 ml", "1 Litre", "1 pkt", "400 ml + 200 ml"]], ["300 ml", "2 x 300 ml", "1000 ml", "1 pkt", "400 ml + 200 ml"])
+
+    def test_own_brands_are_set_beside_competitors_per_group_and_brand(self):
+        wb = self.build(
+            [self.product("O1", "Ours", "Own", "200 ml"), self.product("O2", "Ours", "Own", "400 ml"), self.product("C1", "Rival", "Competitor", "300 ml"),
+             self.product("C2", "Other", "Competitor", "100 ml"), self.product("C3", "Rival", "Competitor", "300 ml")],
+            [("O1", 16.0, 20.0), ("O2", 24.0, None), ("C1", 30.0, 40.0), ("C2", 12.0, None)],  # C3 was never read: it counts nowhere
+        )
+        self.assertEqual(wb.sheetnames[:5], ["Read me", "Charts", "Own vs competitors", "Group by brand", "By brand and retailer"])
+        self.assertNotIn("Head to head", wb.sheetnames, "no match-up is named in the list")
+        (row,) = self.table(wb, "Own vs competitors")
+        self.assertEqual((row["Market"], row["Product group"], row["Own listings"], row["Competitor listings"], row["Currency"], row["Unit"]), ("AE", "Hair oil", 2, 2, "AED", "per 100 ml"))
+        self.assertEqual((row["Own on offer %"], row["Competitors on offer %"], row["Own average discount %"], row["Competitors average discount %"]), (50, 50, 20, 25))
+        # own: 8.00 and 6.00 per 100 ml → 7.00; competitors: 10.00 and 12.00 → 11.00
+        self.assertEqual((row["Own median unit price"], row["Competitors median unit price"], row["Own unit price vs competitors %"]), (7, 11, -36.4))
+        brands = {r["Brand"]: r for r in self.table(wb, "Group by brand")}
+        self.assertEqual(list(brands), ["All own brands", "Ours", "All competitors", "Other", "Rival"])
+        self.assertEqual((brands["Rival"]["Listings with a price"], brands["Rival"]["Median unit price"], brands["Rival"]["Median unit price vs own brands %"]), (1, 10, 42.9))
+        self.assertEqual((brands["Ours"]["Lowest unit price"], brands["Ours"]["Highest unit price"], brands["Ours"]["Median unit price vs own brands %"]), (6, 8, None))
+        self.assertIn("Not a like-for-like comparison", wb["Own vs competitors"]["A1"].value)
+        sizes = {r["Pack"]: r for r in self.table(wb, "Group by pack size")}
+        self.assertEqual(list(sizes), ["100 ml", "200 ml", "300 ml", "400 ml"])
+        self.assertEqual((sizes["300 ml"]["Own listings"], sizes["300 ml"]["Competitor listings"], sizes["300 ml"]["Competitor median price"], sizes["300 ml"]["Both sides sell this pack"]), (0, 1, 30, "No"))
+        self.assertEqual(len(wb["Charts"]._charts), 2)
+
+    def test_prices_in_two_currencies_never_meet_and_units_are_not_mixed(self):
+        wb = self.build(
+            [self.product("O1", "Ours", "Own", "200 ml"), self.product("C1", "Rival", "Competitor", "300 ml"),
+             self.product("O2", "Ours", "Own", "200 ml", retailer="Shop B", currency="USD"), self.product("C2", "Rival", "Competitor", "300 ml", retailer="Shop B", currency="USD"),
+             self.product("O3", "Ours", "Own", "250 ml", group="Hair gel"), self.product("C3", "Rival", "Competitor", "300 g", group="Hair gel"),
+             self.product("O4", "Ours", "Own", "1 pkt", group="Colour kit"), self.product("C4", "Rival", "Competitor", "1 pkt", group="Colour kit")],
+            [("O1", 16.0, None), ("C1", 30.0, None), ("O2", 4.0, None), ("C2", 9.0, None), ("O3", 10.0, None), ("C3", 15.0, None), ("O4", 30.0, None), ("C4", 40.0, None)],
+            retailers=[["Shop A", "AE", "AED", 4, "No", 3], ["Shop B", "AE", "USD", 4, "No", 3]],
+        )
+        rows = {(r["Product group"], r["Currency"]): r for r in self.table(wb, "Own vs competitors")}
+        self.assertEqual(set(rows), {("Hair oil", "AED"), ("Hair oil", "USD"), ("Hair gel", "AED"), ("Colour kit", "AED")}, "one market, two currencies: two lines")
+        self.assertEqual((rows[("Hair oil", "AED")]["Own median unit price"], rows[("Hair oil", "USD")]["Own median unit price"]), (8, 2))
+        gel = rows[("Hair gel", "AED")]
+        self.assertEqual((gel["Unit"], gel["Own median unit price"], gel["Competitors median unit price"], gel["Own unit price vs competitors %"]), (pc.NO_SHARED_UNIT, None, None, None),
+                         "millilitres on one side and grams on the other are not compared")
+        kit = rows[("Colour kit", "AED")]
+        self.assertEqual((kit["Unit"], kit["Own median unit price"], kit["Competitors median unit price"], kit["Own unit price vs competitors %"]), ("per pack", 30, 40, -25))
+
+    def test_named_match_ups_get_their_own_sheets(self):
+        duel = "Ours Gold vs Rival Gold"
+        wb = self.build(
+            [self.product("O1", "Ours", "Own", "200ML", compare=duel), self.product("O2", "Ours", "Own", "300 ml", compare=duel), self.product("C1", "Rival", "Competitor", "200 ml", compare=duel),
+             self.product("C2", "Rival", "Competitor", "500 ml", compare=duel), self.product("C3", "Rival", "Competitor", "200 ml")],
+            [("O1", 16.0, 20.0), ("O2", 21.0, None), ("C1", 20.0, None), ("C2", 40.0, None), ("C3", 99.0, None)],
+        )
+        (row,) = self.table(wb, "Head to head")
+        self.assertEqual((row["Head to head"], row["Retailer"], row["Own listings"], row["Competitor listings"]), (duel, "Shop A", 2, 2), "the product outside the match-up is not counted")
+        self.assertEqual((row["Own median unit price"], row["Competitors median unit price"], row["Own unit price vs competitors %"]), (7.5, 9, -16.7))
+        packs = {r["Pack"]: r for r in self.table(wb, "Head to head by pack")}
+        self.assertEqual(list(packs), ["200 ml", "300 ml", "500 ml"], "smallest pack first; 200ML and 200 ml are one pack")
+        self.assertEqual((packs["200 ml"]["Own median price"], packs["200 ml"]["Competitor median price"], packs["200 ml"]["Own median price vs competitor %"], packs["200 ml"]["Both sides sell this pack"]), (16, 20, -20, "Yes"))
+        self.assertEqual((packs["300 ml"]["Competitor listings"], packs["300 ml"]["Own median price vs competitor %"], packs["300 ml"]["Both sides sell this pack"]), (0, None, "No"))
+        products = self.table(wb, "Head to head products")
+        self.assertEqual((len(products), products[0]["Product"], products[0]["Unit price"], products[0]["Unit"]), (4, "Ours Hair oil 200ML", 8, "per 100 ml"))
+        self.assertEqual(len(wb["Charts"]._charts), 3)
+
+    def test_without_both_sides_there_is_no_comparison(self):
+        wb = self.build([self.product("O1", "Ours", "Own", "200 ml"), self.product("X1", "Unmarked", "", "200 ml")], [("O1", 16.0, None), ("X1", 18.0, None)])
+        self.assertEqual(wb.sheetnames, ["Read me", "Latest prices", "Price changes", "Brand summary", "Coverage", "Price history", "Run log", "Problems"])
+
+    def test_coverage_names_brands_without_a_page_and_pages_without_a_price(self):
+        wb = self.build(
+            [self.product("O1", "Ours", "Own", "200 ml"), self.product("C1", "Rival", "Competitor", "300 ml"), self.product("C2", "Rival", "Competitor", "300 ml")],
+            [("O1", 16.0, None), ("C1", 30.0, None)],
+            brands=[["Hair oil", "Ours", "Own", ""], ["Hair oil", "Rival", "Competitor", ""], ["Hair oil", "Absent", "Competitor", "Not listed at Shop A."], ["Hair gel", "Ours", "Own", ""]],
+        )
+        rows = {(r["Category"], r["Brand"]): r for r in self.table(wb, "Coverage")}
+        self.assertEqual(list(rows), [("Hair oil", "Ours"), ("Hair oil", "Rival"), ("Hair oil", "Absent"), ("Hair gel", "Ours")], "in the order of the Brands sheet, own brands first")
+        self.assertEqual((rows[("Hair oil", "Rival")]["Product pages on the list"], rows[("Hair oil", "Rival")]["Prices read"], rows[("Hair oil", "Rival")]["Status"]), (2, 1, "Some pages not read"))
+        self.assertEqual((rows[("Hair oil", "Absent")]["Product pages on the list"], rows[("Hair oil", "Absent")]["Prices read: Shop A"], rows[("Hair oil", "Absent")]["Status"], rows[("Hair oil", "Absent")]["Note"]),
+                         (0, 0, "No product page on the list", "Not listed at Shop A."))
+        self.assertEqual(rows[("Hair oil", "Ours")]["Status"], "Prices read")
+
+    def test_problems_are_those_of_the_latest_run_at_each_retailer(self):
+        run = lambda run_id, retailer: {"Run ID": run_id, "Started at": f"2026-12-0{run_id[-1]}T08:00:00Z", "Retailer": retailer, "Market": "AE"}
+        problem = lambda run_id, retailer, code: {"Run ID": run_id, "Retailer": retailer, "Listing code": code, "What happened": "Page not found"}
+        wb = self.build(
+            [self.product("A1", "Ours", "Own", "200 ml"), self.product("B1", "Ours", "Own", "200 ml", retailer="Shop B")], [("A1", 16.0, None)],
+            retailers=[["Shop A", "AE", "AED", 4, "No", 3], ["Shop B", "AE", "AED", 4, "No", 3]],
+            runs=[run("run-1", "Shop A"), run("run-1", "Shop B"), run("run-2", "Shop A")],
+            problems=[problem("run-1", "Shop A", "old"), problem("run-1", "Shop B", "B1"), problem("run-2", "Shop A", "A9")],
+        )
+        self.assertEqual(sorted(r["Listing code"] for r in self.table(wb, "Problems")), ["A9", "B1"], "Shop B was last visited in run 1, Shop A in run 2")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -9,7 +9,7 @@ the tracker app does not have to be running — and what it collects can be load
 | --- | --- |
 | `price_collector.py` | The program |
 | `products-to-track.xlsx` | **You edit this.** Which retailers to visit (sheet *Retailers*) and which product pages to read (sheet *Products*) |
-| `price-tracker.xlsx` | **You open this.** Rebuilt after every run: latest prices, the full history, price changes, a summary by brand, the run log and the problems |
+| `price-tracker.xlsx` | **You open this.** Rebuilt after every run: latest prices with unit prices, own brands against competitors, the full history, price changes, coverage, the run log and the problems |
 | `price-history.csv` | The collector's record: one line per price it read. Lines are only ever added, never changed |
 | `tracker-history.csv` | Prices the tracker app already held when the folder was prepared, so the workbook does not start empty. Reference only |
 | `collector-runs.csv`, `collector-problems.csv` | What each run did, and every page that could not be read with the reason |
@@ -74,10 +74,36 @@ When it was written (23 Nov 2026), tried from a cloud server:
 Results from your own computer and internet connection can differ; the *Run log* and *Problems* sheets say what
 happened each time.
 
+## Own brands against competitors
+
+When the *Products* sheet marks products as **Own** and **Competitor**, the workbook compares them:
+
+| Sheet | What it shows |
+| --- | --- |
+| *Charts* | Share of the range on offer, and the unit-price gap, own brands against competitors |
+| *Own vs competitors* | Per market and product group (the *Category* column): share on offer, average discount, median unit price on both sides |
+| *Group by brand*, *By brand and retailer* | The same per brand, with each competitor's median unit price set against the own brands' |
+| *Group by pack size* | What own brands and competitors charge for the same pack size in each product group |
+| *Head to head*, *Head to head by pack*, *Head to head products* | Only when the optional *Compare group* column names match-ups ("Vatika Florals vs Parachute Flora Jasmine"): the two ranges per retailer, the same pack sizes side by side, and every product behind the figures |
+| *Coverage* | Per category and brand: product pages on the list and prices read, per retailer |
+
+How the figures are made:
+
+- **Unit price** is the price per 100 ml or per 100 g, worked out from the *Pack* column ("300 ml", "2 x 500 ml",
+  "400 ml + 200 ml"). A pack without a volume or weight (a colour kit: "1 pkt") is compared per pack. Two sides are
+  compared by the unit most of their listings share; millilitres are never set against grams.
+- A product group holds different products, variants and pack sizes, so these are comparisons between ranges. Every
+  comparison sheet says so in its first line. *Head to head by pack* is the closest to like for like.
+- Every line stays within one market and one currency. Prices are never converted or mixed.
+- Only a price that was actually read counts. A brand without a product page has no figures; an optional *Brands*
+  sheet in `products-to-track.xlsx` (columns *Category*, *Brand*, *Own / competitor*, *Note*) makes such brands
+  appear in *Coverage* with "No product page on the list".
+
 ## Adding products and retailers
 
 - A new product page: add a row to the *Products* sheet with the retailer, brand, product and the full address of
-  the page. The listing code can be any text that is unique in the list.
+  the page. The listing code can be any text that is unique in the list. Fill in *Own / competitor*, *Category* and
+  *Pack* if the product should take part in the comparisons.
 - A new retailer: add a row to the *Retailers* sheet (name, market, currency, the market's UTC offset, *Collect*,
   pause) and its product pages to *Products*. Try it with `--retailer "Name" --limit 5` first.
 
@@ -94,6 +120,9 @@ are recognised and skipped. Do not import `tracker-history.csv`: the tracker alr
 ```bash
 python setup_from_tracker.py --db ../data/price-intelligence.db --folder ./my-prices
 ```
+
+`briefs/` holds, per request, the scripts that turned a list of brands and product groups into the product list
+(which pages were chosen, how they were grouped) — see `briefs/2026-12-dabur-vs-competitors/README.md`.
 
 Tests:
 

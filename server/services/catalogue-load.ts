@@ -436,8 +436,9 @@ export function loadCatalogue(ctx: AppContext, input: unknown, options: Catalogu
             url = null;
           } else if (urlKey) usedUrls.add(urlKey);
           listingId = db.run(
-            `INSERT INTO retailer_listings (retailer_id, product_id, external_id, url, title, gtin, match_status, matched_by, matched_at, is_demo, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+            // is_backfill: a bulk load is a back-fill, so the New products analysis never reads these listings as launches
+            `INSERT INTO retailer_listings (retailer_id, product_id, external_id, url, title, gtin, match_status, matched_by, matched_at, is_demo, is_backfill, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?)`,
             [retailerId, productId, listing.external_id, url, listing.title ?? null, normaliseGtin(listing.gtin), productId ? 'matched' : 'unmatched', productId ? userId : null, productId ? now : null, now, now],
           ).lastInsertRowid;
           result.listings_created++;

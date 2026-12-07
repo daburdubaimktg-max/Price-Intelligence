@@ -97,9 +97,12 @@ export interface NewListingRetailerCount {
   new_at_retailer: number;
 }
 
-/** A first load inside the period: counted as a baseline, never as launches. */
+/**
+ * A first load inside the period: counted as a baseline, never as launches. `backfill`: listings a bulk catalogue
+ * load added for a brand the retailer already carried (a wider search list, a new product group).
+ */
 export interface NewListingBaseline {
-  scope: 'retailer' | 'brand';
+  scope: 'retailer' | 'brand' | 'backfill';
   retailer_id: number;
   retailer_name: string;
   market_code: string;

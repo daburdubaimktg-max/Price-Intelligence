@@ -112,6 +112,32 @@ function BaselineList({ baselines }: { baselines: NewListingBaseline[] }) {
   );
 }
 
+/** Listings a bulk load added for brands their retailer already carried: a back-fill, never launches. */
+function BackfillList({ baselines }: { baselines: NewListingBaseline[] }) {
+  const loads = baselines.filter((b) => b.scope === 'backfill');
+  if (!loads.length) return null;
+  const shown = [...loads].sort((a, b) => b.listings - a.listings).slice(0, 12);
+  return (
+    <div>
+      <div className="eyebrow mb-1.5">Added with a bulk load in this period — a back-fill, not counted as new</div>
+      <ul className="grid gap-x-6 gap-y-1 text-[12.5px] leading-5 text-ink-2 sm:grid-cols-2">
+        {shown.map((b) => (
+          <li key={`${b.retailer_id}:${b.brand_id ?? ''}`} className="flex min-w-0 items-baseline justify-between gap-3">
+            <span className="min-w-0 truncate">
+              <span className="text-ink">{b.brand_name ?? 'Brand not recognised'}</span> at {b.retailer_name} <span className="text-ink-3">({b.market_code}) · loaded {fmtDateTimeShort(b.started_at)}</span>
+            </span>
+            <span className="num shrink-0 text-ink-3">{plural(b.listings, 'listing')}</span>
+          </li>
+        ))}
+      </ul>
+      {loads.length > shown.length ? <p className="mt-1 text-[12px] text-ink-3">and {fmtNumber(loads.length - shown.length)} more.</p> : null}
+      <p className="mt-1 text-[12px] text-ink-3">
+        A bulk load brings in what a wider search found — more product groups, more of a range. Those listings were on the shelf already, so the day they were loaded is not a launch date.
+      </p>
+    </div>
+  );
+}
+
 /** What the page can and cannot know, with the state of every source. Always shown: it is the method of the page. */
 function HowItWorks({ data }: { data: NewListingsResponse }) {
   const able = data.sources.filter((s) => s.discovery !== 'not_supported');
@@ -134,7 +160,8 @@ function HowItWorks({ data }: { data: NewListingsResponse }) {
           </li>
           <li>
             <strong className="font-semibold text-ink">Baseline rule.</strong> A listing counts as new only if it was first seen more than {data.baseline_hours} hours after the first listing of its retailer and,
-            where its brand is known, of that brand at that retailer. The first load of a retailer, or of a brand at a retailer, is a baseline — not a launch.
+            where its brand is known, of that brand at that retailer. The first load of a retailer, or of a brand at a retailer, is a baseline — not a launch. Listings added
+            by a bulk load are a back-fill and are not counted either.
           </li>
           <li>
             <strong className="font-semibold text-ink">New product</strong> means nothing says the product was on sale anywhere before.{' '}
@@ -161,6 +188,7 @@ function HowItWorks({ data }: { data: NewListingsResponse }) {
           </p>
         </div>
         <BaselineList baselines={data.baselines} />
+        <BackfillList baselines={data.baselines} />
       </div>
     </Card>
   );

@@ -23,6 +23,7 @@ handed over. They are the record of how products were chosen and grouped.
 | `marketplace_rules.py` | Amazon and Noon: the pack a seller's title states (multipacks, bundles), and whether a result is the marketplace's regular offer or one that is kept apart |
 | `provider_rows.py` | Turns the provider's results into a run folder: brand from the search filter (Amazon) or Noon's brand code, group from the title, two retailer lines per marketplace |
 | `finalize.py` | After the collection: classifies Nahdi products again from the titles that were read, leaves out what is not part of the brief, and writes the final list (with the *Brands* sheet), the record and the workbook |
+| `tracker_catalogue.py` | Writes the file with which the tracker app's bulk load takes in the regular offers: listings the app already follows get their new price, new listings are joined to products on stated evidence (barcode, the retailer's item id, the same name at another retailer), and the twelve groups become the app's subcategories. The kept-apart marketplace lines are not loaded |
 | `test_scope.py` | The rules, pinned on real titles |
 
 ## Refreshing the list and the prices

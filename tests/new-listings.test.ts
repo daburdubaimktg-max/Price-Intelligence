@@ -497,3 +497,44 @@ describe('the "new product" alert of a collection run', () => {
     assert.equal(ok.body.threshold_count, 1, 'the minimum defaults to one');
   });
 });
+
+describe('listings added by a bulk load', () => {
+  let c: Fixture; // "Backfill Mart": first load 20 days ago
+
+  before(() => {
+    c = createFixture(t.ctx, { retailerName: 'Backfill Mart', method: 'third_party' });
+    backdate(c.retailerId, 20);
+    // a bulk load, yesterday, of more products of a brand the retailer already carried
+    const wide = product(c.compBrandId, 'Rival Body Wash 250ml', c.categoryId);
+    for (const title of ['Test Rival Body Wash 250ml', 'Test Rival Body Wash 500ml']) {
+      const id = listing(c.retailerId, { title, seenAt: ago(1), productId: wide });
+      db().run('UPDATE retailer_listings SET is_backfill = 1 WHERE id = ?', [id]);
+    }
+    // found by monitoring the same day: the product is on record through the back-fill
+    listing(c.retailerId, { title: 'Test Rival Body Wash 250ml (second listing)', seenAt: ago(0, 6), productId: wide });
+  });
+
+  it('are a back-fill: a baseline, never new products', async () => {
+    const res = await list(`?days=30&retailer_id=${c.retailerId}`);
+    assert.deepEqual(titles(res.rows), ['Test Rival Body Wash 250ml (second listing)']);
+    assert.equal(res.rows[0]!.kind, 'new_at_retailer', 'the product was on record already, through the back-fill');
+    const loads = res.baselines.filter((x) => x.scope === 'backfill');
+    assert.deepEqual(loads.map((x) => [x.retailer_name, x.brand_id, x.listings]), [['Backfill Mart', c.compBrandId, 2]]);
+    assert.equal(res.summary.total, 1);
+  });
+
+  it('the bulk catalogue load marks the listings it creates', async () => {
+    const { loadCatalogue } = await import('../server/services/catalogue-load.ts');
+    loadCatalogue(t.ctx, {
+      version: 1,
+      source: { label: 'back-fill test' },
+      retailers: [{ name: 'Backfill Mart', market: 'AE' }],
+      products: [{ key: 'p1', brand: 'Test Rival', ownership: 'competitor', category: 'Hair Care', name: 'Rival Gel 100ml' }],
+      listings: [{ retailer: 'Backfill Mart', market: 'AE', external_id: 'bulk-1', title: 'Test Rival Gel 100ml', product_key: 'p1', match_reason: 'test' }],
+    });
+    assert.equal(db().get<{ is_backfill: number }>(`SELECT is_backfill FROM retailer_listings WHERE external_id = 'bulk-1'`)!.is_backfill, 1);
+    const res = await list(`?days=30&retailer_id=${c.retailerId}`);
+    assert.ok(!titles(res.rows).includes('Test Rival Gel 100ml'));
+    assert.equal(res.baselines.filter((x) => x.scope === 'backfill').reduce((n, x) => n + x.listings, 0), 3);
+  });
+});

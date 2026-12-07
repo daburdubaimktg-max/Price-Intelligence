@@ -8,6 +8,8 @@
  *     listing of its retailer was first seen and, where its brand is known, more than 48 hours after the
  *     first listing of that brand at that retailer. The first load of a retailer, or of a brand at a
  *     retailer (for example when a brand is added to a source's search list), is a baseline, not a launch.
+ *   * A listing added by a bulk catalogue load is a back-fill: the load found it, which says nothing about when
+ *     it went on sale. It belongs to a baseline as well, whenever it was loaded.
  *   * Two kinds are kept apart. `new_product`: nothing says the product was on sale anywhere before (the
  *     listing is unmatched, or every other listing of its product is just as new). `new_at_retailer`: the
  *     product was already listed somewhere else — a distribution change.
@@ -264,6 +266,8 @@ export interface NewListingsOptions {
 }
 
 interface CandidateRow {
+  /** 1 = added by a bulk catalogue load (a back-fill). */
+  is_backfill: number;
   listing_id: number;
   listing_code: string | null;
   listing_title: string | null;
@@ -476,7 +480,7 @@ export function newListings(ctx: AppContext, options: NewListingsOptions, page: 
     `SELECT li.listing_id, li.listing_code, li.listing_title, li.listing_url, li.external_id, li.match_status, li.listing_is_demo,
             li.retailer_id, li.retailer_name, li.market_id, li.market_code, li.market_name, li.timezone, li.currency_code,
             li.product_id, li.product_code, li.product_name, li.image_url, li.category_name, li.brand_id, li.brand_name, li.ownership,
-            ${SEEN_SQL} AS first_seen_at
+            ${SEEN_SQL} AS first_seen_at, l.is_backfill
      FROM v_listing_info li JOIN retailer_listings l ON l.id = li.listing_id
      WHERE ${conditions.join(' AND ')}
      ORDER BY li.listing_id`,
@@ -491,6 +495,7 @@ export function newListings(ctx: AppContext, options: NewListingsOptions, page: 
   const kept: Kept[] = [];
   const retailerLoads = new Map<number, number>();
   const brandLoads = new Map<string, { retailerId: number; brandId: number; brandName: string; ownership: Ownership | null; listings: number }>();
+  const backfills = new Map<string, { retailerId: number; brandId: number | null; brandName: string | null; ownership: Ownership | null; listings: number; first: string }>();
   const retailerOf = new Map<number, { name: string; market_code: string }>();
   for (const row of candidates) {
     retailerOf.set(row.retailer_id, { name: row.retailer_name, market_code: row.market_code });
@@ -507,16 +512,22 @@ export function newListings(ctx: AppContext, options: NewListingsOptions, page: 
       const load = brandLoads.get(key) ?? { retailerId: row.retailer_id, brandId: brand.id, brandName: brand.name, ownership: brand.ownership, listings: 0 };
       load.listings += 1;
       brandLoads.set(key, load);
+    } else if (row.is_backfill) {
+      const key = `${row.retailer_id}:${brand?.id ?? 0}`;
+      const load = backfills.get(key) ?? { retailerId: row.retailer_id, brandId: brand?.id ?? null, brandName: brand?.name ?? null, ownership: brand?.ownership ?? null, listings: 0, first: row.first_seen_at };
+      load.listings += 1;
+      if (row.first_seen_at < load.first) load.first = row.first_seen_at;
+      backfills.set(key, load);
     } else kept.push({ row, brand });
   }
 
   // ---- kind: was the product listed anywhere before? ---------------------------------------------
   const productIds = [...new Set(kept.map((k) => k.row.product_id).filter((id): id is number => id !== null))];
-  const siblings = new Map<number, Array<{ listing_id: number; retailer_id: number; retailer_name: string; market_code: string; brand_id: number; at: number }>>();
+  const siblings = new Map<number, Array<{ listing_id: number; retailer_id: number; retailer_name: string; market_code: string; brand_id: number; at: number; is_backfill: number }>>();
   for (let i = 0; i < productIds.length; i += 400) {
     const chunk = productIds.slice(i, i + 400);
-    const rows = ctx.db.all<{ listing_id: number; product_id: number; retailer_id: number; retailer_name: string; market_code: string; brand_id: number; at: string }>(
-      `SELECT l.id AS listing_id, l.product_id, l.retailer_id, r.name AS retailer_name, m.code AS market_code, p.brand_id, ${SEEN_SQL} AS at
+    const rows = ctx.db.all<{ listing_id: number; product_id: number; retailer_id: number; retailer_name: string; market_code: string; brand_id: number; at: string; is_backfill: number }>(
+      `SELECT l.id AS listing_id, l.product_id, l.retailer_id, r.name AS retailer_name, m.code AS market_code, p.brand_id, ${SEEN_SQL} AS at, l.is_backfill
        FROM retailer_listings l
        JOIN products p ON p.id = l.product_id
        JOIN retailers r ON r.id = l.retailer_id
@@ -554,7 +565,7 @@ export function newListings(ctx: AppContext, options: NewListingsOptions, page: 
       row.product_id === null
         ? []
         : (siblings.get(row.product_id) ?? []).filter(
-            (s) => s.listing_id !== row.listing_id && (s.at < fromMs || baselineOf(baselines, s.retailer_id, s.brand_id, s.at) !== null),
+            (s) => s.listing_id !== row.listing_id && (s.at < fromMs || s.is_backfill === 1 || baselineOf(baselines, s.retailer_id, s.brand_id, s.at) !== null),
           );
     const beforeAt = [...new Set(before.map((s) => `${s.retailer_name} (${s.market_code})`))];
     const obs = firstObservation.get(row.listing_id);
@@ -631,6 +642,14 @@ export function newListings(ctx: AppContext, options: NewListingsOptions, page: 
     baselineList.push({
       scope: 'brand', retailer_id: load.retailerId, retailer_name: info.name, market_code: info.market_code, brand_id: load.brandId, brand_name: load.brandName, ownership: load.ownership,
       started_at: new Date(start).toISOString(), ends_at: new Date(start + BASELINE_MS).toISOString(), listings: load.listings,
+    });
+  }
+  for (const load of backfills.values()) {
+    const info = retailerOf.get(load.retailerId);
+    if (!info) continue;
+    baselineList.push({
+      scope: 'backfill', retailer_id: load.retailerId, retailer_name: info.name, market_code: info.market_code, brand_id: load.brandId, brand_name: load.brandName, ownership: load.ownership,
+      started_at: load.first, ends_at: load.first, listings: load.listings,
     });
   }
   baselineList.sort((a, b) => (a.started_at === b.started_at ? a.retailer_name.localeCompare(b.retailer_name) || (a.brand_name ?? '').localeCompare(b.brand_name ?? '') : a.started_at < b.started_at ? 1 : -1));

@@ -22,6 +22,7 @@ const COMMANDS: Record<string, string> = {
   'export-excel [file]': 'Write the whole database as one Excel workbook (default: <data dir>/exports/price-intelligence-database.xlsx).',
   'backup [file]': 'Write a consistent copy of the SQLite database file (default: <data dir>/backups/price-intelligence-<timestamp>.db).',
   'load-catalogue <file> [--dry-run] [--update-products]': 'Load a prepared catalogue file: retailers, products, listings and the price observed for each listing (see README).',
+  'import-prices <file> [--dry-run]': 'Import a price-history file (CSV or Excel with the columns of Import price history, such as the Python collector\'s record) for listings already followed. Prices already stored are skipped.',
   'suggest-mappings [--min-retailers N]': 'Propose competitor pairings for own products (never approved automatically); with N, only for own products listed at N retailers or more.',
   'fetch-rates': 'Fetch the latest exchange rates from the configured provider and add them to the rate history.',
   'create-admin <email> [name]': 'Create an administrator with a generated one-time password.',
@@ -209,6 +210,43 @@ try {
       const password = randomPassword();
       await createUser(ctx, { email, name: args.slice(1).join(' ').trim() || 'Administrator', password, role: 'admin', mustChangePassword: true });
       console.log(`Administrator created.\n  e-mail:   ${email}\n  password: ${password}\nA new password must be chosen at first sign-in.`);
+      break;
+    }
+
+    case 'import-prices': {
+      const file = args.find((a) => !a.startsWith('--'));
+      const fs = await import('node:fs');
+      if (!file || !fs.existsSync(path.resolve(file))) {
+        console.error(file ? `File not found: ${path.resolve(file)}` : 'Usage: node server/cli.ts import-prices <file> [--dry-run]');
+        exitCode = 1;
+        break;
+      }
+      // The import is recorded under the first active administrator, as if that person had uploaded the file.
+      const admin = ctx.db.get<{ id: number; email: string; name: string }>(
+        `SELECT u.id, u.email, u.name FROM users u JOIN roles r ON r.id = u.role_id WHERE r.key = 'admin' AND u.is_active = 1 ORDER BY u.id LIMIT 1`,
+      );
+      if (!admin) {
+        console.error('No active administrator to record the import under. Create one with: node server/cli.ts create-admin <email>');
+        exitCode = 1;
+        break;
+      }
+      const user = { ...admin, role: 'admin' as const, must_change_password: false, uses_default_password: false };
+      const { stageImport, validateImport, commitImport } = await import('./services/imports.ts');
+      const absolute = path.resolve(file);
+      const staged = await stageImport(ctx, { kind: 'observations', fileName: path.basename(absolute), buffer: fs.readFileSync(absolute), user });
+      const validated = await validateImport(ctx, staged.batch.id, {});
+      const checked = validated.batch;
+      console.log(`${path.basename(absolute)}: ${checked.row_count} rows — ${checked.valid_count} valid, ${checked.duplicate_count} already stored, ${checked.error_count} with errors.`);
+      if (args.includes('--dry-run')) {
+        console.log('Dry run — nothing was stored.');
+        break;
+      }
+      if (!checked.valid_count) {
+        console.log('Nothing new to store.');
+        break;
+      }
+      const committed = await commitImport(ctx, staged.batch.id, user);
+      console.log(`Stored ${committed.inserted} new price observations, ${committed.duplicates} already stored (import ${committed.batch.id}).`);
       break;
     }
 

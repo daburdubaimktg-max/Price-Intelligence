@@ -134,6 +134,17 @@ the two kinds separately, and *Latest prices* shows the *Seller* where a marketp
 names are the ones the import understands, so the mapping is filled in for you; rows that are already in the tracker
 are recognised and skipped. Do not import `tracker-history.csv`: the tracker already has those prices.
 
+## The daily round
+
+`collector/daily_refresh.py` does one full round in a single command: it writes today's product list from the
+tracker's database, reads the retailers that can be read directly (Nahdi and Lulu by default, side by side), loads
+the prices into the tracker with `node server/cli.ts import-prices`, and rebuilds the read-only public edition.
+
+    python collector/daily_refresh.py --work <folder> --publish <checkout of gh-pages>
+
+Retailers that are not named in `--sites` are not visited; their prices stay as old as they are and the monitor
+shows that age. Pages that could not be read are reported, never filled in.
+
 ## For developers
 
 `setup_from_tracker.py` prepares a folder from the tracker's database (the product list and `tracker-history.csv`):

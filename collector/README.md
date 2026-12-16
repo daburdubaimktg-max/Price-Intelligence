@@ -142,7 +142,8 @@ the prices into the tracker with `node server/cli.ts import-prices`, and rebuild
 
     python collector/daily_refresh.py --work <folder> --publish <checkout of gh-pages>
 
-Retailers that are not named in `--sites` are not visited; their prices stay as old as they are and the monitor
+Run the same command again on the same day and it carries on where it stopped: pages already read that day
+are left out. Retailers that are not named in `--sites` are not visited; their prices stay as old as they are and the monitor
 shows that age. Pages that could not be read are reported, never filled in.
 
 ## For developers

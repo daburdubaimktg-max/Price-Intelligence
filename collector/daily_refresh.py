@@ -58,12 +58,48 @@ def switch_on(list_file: Path, site: str) -> list[str]:
     return on
 
 
-def read_runs(folder: Path) -> list[dict]:
-    path = folder / "collector-runs.csv"
+def read_csv(path: Path) -> list[dict]:
     if not path.exists():
         return []
     with path.open(encoding="utf-8-sig", newline="") as handle:
         return list(csv.DictReader(handle))
+
+
+def read_today(folder: Path, today: str) -> dict[str, set[str]]:
+    """Listing codes with a price read today, per retailer."""
+    done: dict[str, set[str]] = {}
+    for row in read_csv(folder / "price-history.csv"):
+        if (row.get("Observed at") or "").startswith(today):
+            done.setdefault(row["Retailer"], set()).add(row["Listing code"])
+    return done
+
+
+def leave_out_read(list_file: Path, done: dict[str, set[str]]) -> None:
+    """Track = No for the pages already read today, so a round that was cut short carries on where it stopped."""
+    codes = set().union(*done.values()) if done else set()
+    if not codes:
+        return
+    wb = load_workbook(list_file)
+    ws = wb["Products"]
+    header = [c.value for c in ws[1]]
+    code_col, track_col = header.index("Listing code") + 1, header.index("Track") + 1
+    for row in range(2, ws.max_row + 1):
+        if ws.cell(row=row, column=code_col).value in codes:
+            ws.cell(row=row, column=track_col).value = "No"
+    wb.save(list_file)
+
+
+def planned(list_file: Path, site: str) -> dict[str, int]:
+    """How many pages each of the site's retailers has on the list."""
+    wb = load_workbook(list_file, read_only=True)
+    out: dict[str, int] = {}
+    for name, *_rest in wb["Retailers"].iter_rows(min_row=2, values_only=True):
+        if name and name.lower().startswith(site.lower()):
+            out[name] = 0
+    for row in wb["Products"].iter_rows(min_row=2, values_only=True):
+        if row[1] in out:
+            out[row[1]] += 1
+    return out
 
 
 def main() -> int:
@@ -84,18 +120,20 @@ def main() -> int:
 
     # 1 + 2: product list and collection
     folders = {site: day / site.lower() for site in sites}
-    if not args.skip_collect:
-        first = folders[sites[0]]
-        first.mkdir(exist_ok=True)
-        made = run([sys.executable, str(HERE / "setup_from_tracker.py"), "--db", args.db, "--folder", str(first), "--no-history"])
+    master = day / "products-to-track.xlsx"
+    if not master.exists():
+        made = run([sys.executable, str(HERE / "setup_from_tracker.py"), "--db", args.db, "--folder", str(day), "--no-history"])
         if made.returncode != 0:
             print(made.stdout + made.stderr)
             return 1
-        for site in sites[1:]:
-            folders[site].mkdir(exist_ok=True)
-            shutil.copyfile(first / "products-to-track.xlsx", folders[site] / "products-to-track.xlsx")
+    if not args.skip_collect:
         procs = {}
         for site in sites:
+            folders[site].mkdir(exist_ok=True)
+            # A fresh copy of today's list each time; pages already read today are left out, so running the
+            # round again on the same day carries on where it stopped instead of reading everything twice.
+            shutil.copyfile(master, folders[site] / "products-to-track.xlsx")
+            leave_out_read(folders[site] / "products-to-track.xlsx", read_today(folders[site], today))
             on = switch_on(folders[site] / "products-to-track.xlsx", site)
             if not on:
                 summary["problems"].append(f"No retailer in the tracker starts with “{site}”.")
@@ -103,19 +141,19 @@ def main() -> int:
             cmd = [sys.executable, str(HERE / "price_collector.py"), "--folder", str(folders[site])]
             if args.limit:
                 cmd += ["--limit", str(args.limit)]
-            procs[site] = subprocess.Popen(cmd, cwd=ROOT, stdout=(day / f"{site.lower()}.log").open("w"), stderr=subprocess.STDOUT)
+            procs[site] = subprocess.Popen(cmd, cwd=ROOT, stdout=(day / f"{site.lower()}.log").open("a"), stderr=subprocess.STDOUT)
         for site, proc in procs.items():
             code = proc.wait()
             if code != 0:
                 summary["problems"].append(f"The collector ended with an error for {site} (see {site.lower()}.log).")
 
     for site in sites:
-        runs = read_runs(folders[site])
-        latest = runs[-1]["Run ID"] if runs else None
+        done = read_today(folders[site], today)
+        runs = [r for r in read_csv(folders[site] / "collector-runs.csv") if (r.get("Run ID") or "").startswith("run-" + today.replace("-", ""))]
         summary["sites"][site] = [
-            {"retailer": r["Retailer"], "pages": int(r["Pages requested"] or 0), "prices": int(r["Prices stored"] or 0), "not_read": int(r["Not read"] or 0),
-             "stopped_early": r["Stopped early"], "note": r["Note"]}
-            for r in runs if r["Run ID"] == latest
+            {"retailer": name, "pages_on_list": pages, "prices_read_today": len(done.get(name, ())), "not_read": pages - len(done.get(name, ())),
+             "stopped_early": "; ".join(sorted({r["Note"] or "yes" for r in runs if r["Retailer"] == name and r["Stopped early"] == "Yes"}))}
+            for name, pages in planned(master, site).items()
         ]
 
     # 3: load into the tracker

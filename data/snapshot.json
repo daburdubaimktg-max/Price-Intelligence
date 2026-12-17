@@ -1,16 +1,16 @@
 {
-  "generated_at": "2026-12-07T08:09:43.990Z",
-  "db_bytes": 19603456,
-  "gz_bytes": 3609098,
-  "sha256": "9d3e81abe0b3181445dcbb96fb479f1de0ad2058d6ba36d96088a9379c72dbc6",
+  "generated_at": "2026-12-17T07:07:45.389Z",
+  "db_bytes": 27086848,
+  "gz_bytes": 5108605,
+  "sha256": "f5b2c58b565660fd604bc43a2dc78e274721f33fcd8fc03a9fb9035509cab1ee",
   "counts": {
-    "observations": 9624,
+    "observations": 17259,
     "products": 5638,
     "listings": 8885,
     "retailers": 8,
     "demo_observations": 0
   },
-  "latest_observation_at": "2026-12-02T19:14:18.000Z",
+  "latest_observation_at": "2026-12-17T07:07:26.000Z",
   "viewer": {
     "id": 3,
     "name": "Snapshot viewer"
